@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Code Trail - Registration</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <form class="form" id="registration-form">
+        <h1>Welcome to Code Trail!</h1>
+        
+        <!-- Full Name Field -->
+        <div class="input-span">
+            <label for="name">Team Name</label>
+            <input type="text" name="name" id="name" required placeholder="Enter your team name" />
+        </div>
+
+        <!-- College Field -->
+        <div class="input-span">
+            <label for="college">Team Leader Name</label>
+            <input type="text" name="college" id="college" required placeholder="Enter your team leader name" />
+        </div>
+
+        <!-- Phone Field -->
+        <div class="input-span">
+            <label for="phone">Phone</label>
+            <input type="number" name="phone" id="phone" required placeholder="Enter your phone number" />
+        </div>
+
+        <!-- Submit Button -->
+        <button class="button-submit" type="submit">Submit</button>
+    </form>
+
+    <script>
+        document.getElementById("registration-form").addEventListener("submit", async function (event) {
+        event.preventDefault(); // Prevent default form submission
+
+        const formData = {
+            teamName: document.getElementById("name").value,
+            college: document.getElementById("college").value,
+            phone: document.getElementById("phone").value
+        };
+
+        try {
+            const response = await 
+            fetch("/register", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(formData)
+            });
+
+            if (response.ok) {
+                const data = await response.json();
+                // Store team ID in localStorage for later use
+                if (data.teamId) {
+                    localStorage.setItem('teamId', data.teamId);
+                }
+                window.location.href = "rules.html"; // Redirect to rules page after successful submission
+            } else {
+                alert("Error submitting the form. Please try again.");
+            }
+        } catch (error) {
+            console.error("Submission failed:", error);
+            alert("An error occurred. Please try again.");
+        }
+    });
+    </script>
+</body>
+</html>

@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Code Trail Leaderboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:ital,wght@0,100..700;1,100..700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: "Roboto Mono", monospace;
+            background-color: #1f1f1f;
+            color: white;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        h1 {
+            text-align: center;
+            color: #cdcdcd;
+        }
+        .leaderboard {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+            background-color: #2a2a2a;
+            border-radius: 5px;
+            overflow: hidden;
+        }
+        .leaderboard th, .leaderboard td {
+            padding: 12px 15px;
+            text-align: left;
+            border-bottom: 1px solid #3a3a3a;
+        }
+        .leaderboard th {
+            background-color: #5f688a;
+            color: white;
+            font-weight: bold;
+        }
+        .leaderboard tr:hover {
+            background-color: #3a3a3a;
+        }
+        .back-btn {
+            display: inline-block;
+            margin-top: 20px;
+            padding: 10px 15px;
+            background-color: #5f8a87;
+            color: white;
+            text-decoration: none;
+            border-radius: 5px;
+        }
+        .loading {
+            text-align: center;
+            margin-top: 50px;
+            font-size: 1.2em;
+        }
+        .error {
+            color: #ff6b6b;
+            text-align: center;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Code Trail Leaderboard</h1>
+        <p></p>
+        <p></p>
+        <div id="leaderboardContainer">
+            <div class="loading">Loading scores...</div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const teamId = urlParams.get('teamId') || localStorage.getItem('teamId');
+        
+            const leaderboardContainer = document.getElementById('leaderboardContainer');
+            leaderboardContainer.innerHTML = `
+                <table class="leaderboard">
+                    <thead>
+                        <tr>
+                            <th>Rank</th>
+                            <th>Team Name</th>
+                            <th>Team Leader name</th>
+                            <th>Questions Solved</th>
+                            <th>Completion Time</th>
+                        </tr>
+                    </thead>
+                    <tbody id="leaderboard-data">
+                        <tr><td colspan="5" class="loading">Loading scores...</td></tr>
+                    </tbody>
+                </table>
+            `;
+        
+            // Initial fetch
+            fetchLeaderboard();
+        
+            // ✅ Auto-refresh every 5 seconds (5000ms)
+            setInterval(fetchLeaderboard, 5000);
+        });
+        
+        function fetchLeaderboard() {
+            fetch('/leaderboard')
+                .then(response => {
+                    if (!response.ok) throw new Error('Network response was not ok');
+                    return response.json();
+                })
+                .then(teams => {
+                    const leaderboardBody = document.getElementById('leaderboard-data');
+        
+                    if (teams.length === 0) {
+                        leaderboardBody.innerHTML = '<tr><td colspan="5" class="error">No teams have completed the maze yet.</td></tr>';
+                        return;
+                    }
+        
+                    // Sort by completionTime, push 0 (Incomplete) to bottom
+                    teams.sort((a, b) => {
+                        if (a.completionTime === 0 && b.completionTime === 0) return 0;
+                        if (a.completionTime === 0) return 1;
+                        if (b.completionTime === 0) return -1;
+                        return a.completionTime - b.completionTime;
+                    });
+        
+                    leaderboardBody.innerHTML = '';
+        
+                    teams.forEach((team, index) => {
+                        let formattedTime;
+                        if (team.completionTime === 0) {
+                            formattedTime = "Incomplete";
+                        } else {
+                            const minutes = Math.floor(team.completionTime / 60);
+                            const seconds = team.completionTime % 60;
+                            formattedTime = `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
+                        }
+        
+                        const row = document.createElement('tr');
+                        row.innerHTML = `
+                            <td>${index + 1}</td>
+                            <td>${team.teamName}</td>
+                            <td>${team.college}</td>
+                            <td>${team.questionsSolved}</td>
+                            <td>${formattedTime}</td>
+                        `;
+                        leaderboardBody.appendChild(row);
+                    });
+                })
+                .catch(error => {
+                    console.error('Error:', error);
+                    document.getElementById('leaderboard-data').innerHTML = 
+                        '<tr><td colspan="5" class="error">Error loading leaderboard. Please try again later.</td></tr>';
+                });
+        }
+        
+    
+    </script>
+</body>
+</html>

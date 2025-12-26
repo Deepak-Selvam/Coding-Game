@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Code Trail Game (Merged + Full Maze)</title>
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:ital,wght@0,100..700;1,100..700&display=swap" rel="stylesheet">
+<style>
+  body { display:flex; height:100vh; margin:0; font-family: "Roboto Mono", monospace; background:#111; color:#fff; }
+  .container { display:flex; width:100%; height:100%; }
+  .left-panel { width:35%; padding:20px; background:#1f1f1f; display:flex; flex-direction:column; align-items:center; gap:10px; box-sizing:border-box; }
+  .timer { background:#444; padding:10px; border-radius:5px; margin-bottom:15px; margin-top:60px; width:85%; text-align:center; }
+  .difficulty { display:flex; gap:10px; margin-bottom:10px; width:85%; justify-content:center; }
+  .mydict label { user-select:none; }
+  .mydict input[type="radio"] { clip: rect(0 0 0 0); clip-path: inset(100%); height:1px; overflow:hidden; position:absolute; width:1px; }
+  .mydict label span { display:inline-block; cursor:pointer; background:#444; padding:.375em .75em; margin-left:.0625em; box-shadow:0 0 0 .0625em #444; color:#fff; border-radius:.375em; transition: background-color .25s; }
+  .active-difficulty { background:#8ab6b3 !important; color:#000 !important; font-weight:bold; }
+  .difficulty-info { color:#aaa; font-size:.8em; margin-bottom:5px; text-align:center; width:85%; }
+  .question-box { width:85%; min-height:80px; background:#ddd; color:#000; border-radius:6px; padding:10px; text-align:left; overflow:auto; box-sizing:border-box; }
+  textarea, select, input[type="text"] { font-size:14px; border-radius:5px; border:1px solid #444; padding:8px; box-sizing:border-box; width:85%; background:#f7f7f7; color:#000; }
+  textarea:focus, select:focus, input:focus { outline:none; }
+  .maze { flex-grow:1; background:#1f1f1f; display:flex; align-items:center; justify-content:center; padding:20px; }
+  .maze-container { display:grid; background:#fff; box-shadow:0 6px 18px rgba(0,0,0,0.6); }
+  .cell { width:20px; height:20px; box-sizing:border-box; }
+  .wall { background:#000; }
+  .path { background:#fff; }
+  .player { background:#d63a3a; border-radius:50%; box-shadow:0 0 4px rgba(0,0,0,0.6); }
+  .exit { background:#2fbe4f; box-shadow:inset 0 0 6px rgba(0,0,0,0.15); }
+  button { padding:8px 12px; margin:0; cursor:pointer; border:none; border-radius:6px; font-size:14px; background:#314aa7; color:#fff; }
+  .controls { display:flex; gap:10px; width:85%; justify-content:center; margin-top:8px; }
+  #programOutput { background:#222; color:#0f0; padding:10px; border-radius:6px; margin-top:10px; min-height:80px; max-height:200px; overflow:auto; white-space:pre-wrap; width:85%; box-sizing:border-box; }
+  .status { margin-top:10px; padding:8px; background:#444; border-radius:6px; width:85%; text-align:center; box-sizing:border-box; color:#fff; }
+  .info { width:85%; text-align:center; font-size:13px; color:#aaa; margin-top:4px; }
+  @media (max-width:900px) {
+    .left-panel { width:100%; order:2; }
+    .maze { order:1; padding:12px; }
+    .container { flex-direction:column; }
+    textarea, select, input[type="text"] { width:100%; }
+  }
+</style>
+</head>
+<body>
+  <div class="container">
+    <div class="left-panel">
+      <div class="timer" id="timer">TIMER: 00:00:00</div>
+
+      <div class="difficulty">
+        <div class="mydict">
+          <label><input type="radio" name="difficulty" onclick="setDifficulty('easy')" checked /><span id="easySpan">Easy</span></label>
+          <label><input type="radio" name="difficulty" onclick="setDifficulty('medium')" /><span id="mediumSpan">Med</span></label>
+          <label><input type="radio" name="difficulty" onclick="setDifficulty('hard')" /><span id="hardSpan">Hard</span></label>
+        </div>
+      </div>
+      <div class="difficulty-info">Easy: 2 moves | Medium: 5 moves | Hard: 8 moves</div>
+
+      <div class="question-box" id="question">QUESTION</div>
+
+      <!-- Direct answer input -->
+      <input type="text" id="directAnswer" placeholder="Type your answer..." style="display:none;">
+
+      <!-- Code editor -->
+      <textarea id="codeEditor" placeholder="Write your code here..." rows="8" style="display:none;"></textarea>
+
+      <select id="languageSelect" style="display:none; margin-top:6px;">
+        <option value="63">JavaScript (Node.js)</option>
+        <option value="71">Python (3.8.1)</option>
+        <option value="62">Java (OpenJDK 13)</option>
+        <option value="54">C++ (GCC 9.2.0)</option>
+        <option value="50">C (GCC 9.2.0)</option>
+      </select>
+
+      <div style="display:flex; gap:10px; margin-top:8px;">
+        <button onclick="submitAnswer()">Submit</button>
+        <button onclick="prevQuestion()">Prev</button>
+        <button onclick="nextQuestion()">Next</button>
+      </div>
+
+      <pre id="programOutput">Output will appear here...</pre>
+
+      <div class="info">
+        <div class="status" id="status">Answer correctly to move</div>
+        <div class="status" id="movesLeft">Moves left: 0</div>
+      </div>
+    </div>
+
+    <div class="maze" id="maze"></div>
+  </div>
+
+<script>
+/* -------------------- State & rewards -------------------- */
+let startTime;
+let currentDifficulty = "easy";
+let currentQuestionIndex = 0;
+let movesRemaining = 0;
+const moveRewards = { easy: 2, medium: 5, hard: 8 };
+let completedQuestions = { easy: [], medium: [], hard: [] };
+let gameCompleted = false;
+
+/* -------------------- Mixed questions (direct + code) -------------------- */
+const originalQuestions = {
+  easy: [
+    {
+      type: "code",
+      question: "Write a program to check if a year is a leap year.\nLeap Year or Not Leap Year",
+      tests: [
+        { input: "2000\n", expected: "Leap Year\n" },
+        { input: "1900\n", expected: "Not Leap Year\n" },
+        { input: "2024\n", expected: "Leap Year\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to convert Celsius to Fahrenheit. \nSample input: n=0\nSample output:32.0",
+      tests: [
+        { input: "0\n", expected: "32.0\n" },
+        { input: "100\n", expected: "212.0\n" },
+        { input: "-40\n", expected: "-40.0\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to convert kilometers to miles. Give the value only. \nSample input: 1\nSample output:0.621371",
+      tests: [
+        { input: "1\n", expected: "0.621371\n" },
+        { input: "5\n", expected: "3.106855\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to calculate the area of a circle [pi=3.14159]. Give the value only. \nSample input: n=7\nSample output:153.94",
+      tests: [
+        { input: "7\n", expected: "153.94\n" },
+        { input: "3\n", expected: "28.27\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to calculate the perimeter of a rectangle. Give the int value only",
+      tests: [
+        { input: "4 5\n", expected: "18\n" },
+        { input: "10 2\n", expected: "24\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to print all even numbers from 1 to n. \nSample output:2 4 6 ",
+      tests: [
+        { input: "6\n", expected: "2 4 6\n" },
+        { input: "10\n", expected: "2 4 6 8 10\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to print all odd numbers from 1 to n. \nSample output:1 3 5 7",
+      tests: [
+        { input: "6\n", expected: "1 3 5\n" },
+        { input: "9\n", expected: "1 3 5 7 9\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to calculate the sum of all natural numbers up to n. Give the int value only",
+      tests: [
+        { input: "5\n", expected: "15\n" },
+        { input: "10\n", expected: "55\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to check if a character is a vowel or consonant. \nSample output:Vowel\nSample output:Consonant",
+      tests: [
+        { input: "a\n", expected: "Vowel\n" },
+        { input: "z\n", expected: "Consonant\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to count the number of words in a string. Give the int value only",
+      tests: [
+        { input: "Hello World\n", expected: "2\n" },
+        { input: "DSA is fun\n", expected: "3\n" }
+      ]
+    }
+  ],
+  medium: [
+    {
+      type: "code",
+      question: "Write a program to find the second largest number in an array/list. Give the int value only",
+      tests: [
+        { input: "5\n10 20 30 40 50\n", expected: "40\n" },
+        { input: "4\n5 1 9 2\n", expected: "5\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to merge two arrays/lists. \nSample input:n=[1,2,3], m=[4,5,6] \nSample output:1 2 3 4 5 6",
+      tests: [
+        { input: "3\n1 2 3\n3\n4 5 6\n", expected: "1 2 3 4 5 6\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to remove duplicates from an array/list. \nSample input: n=[1,2,3,3,4]\nSample output:1 2 3 4",
+      tests: [
+        { input: "6\n1 2 2 3 4 4\n", expected: "1 2 3 4\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to check if a string is a palindrome.\nSample input:ploy\nSample Output:No",
+      tests: [
+        { input: "madam\n", expected: "Yes\n" },
+        { input: "hello\n", expected: "No\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to find the length of a string without using built-in functions. Give the int value only",
+      tests: [
+        { input: "hello\n", expected: "5\n" },
+        { input: "world\n", expected: "5\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to sum all elements of an array/list. Give the int value only",
+      tests: [
+        { input: "5\n1 2 3 4 5\n", expected: "15\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to print a pattern like a triangle of * of height n.\n Sample input: n=2\n Sample output:\n*\n**",
+      tests: [
+        { input: "3\n", expected: "*\n**\n***\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to find the ASCII value of a character. Give the int value only",
+      tests: [
+        { input: "A\n", expected: "65\n" },
+        { input: "z\n", expected: "122\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to count the number of digits in a number.",
+      tests: [
+        { input: "12345\n", expected: "5\n" },
+        { input: "9\n", expected: "1\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to check if a number is Armstrong number.print Yes/No",
+      tests: [
+        { input: "153\n", expected: "Yes\n" },
+        { input: "123\n", expected: "No\n" }
+      ]
+    }
+  ],
+  hard: [
+    {
+      type: "code",
+      question: "Write a program to find all pairs in an array whose sum equals a given number.",
+      tests: [
+        { input: "5\n1 2 3 4 5\n5\n", expected: "1 4\n2 3\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to check if a string is a valid palindrome ignoring spaces and punctuation.",
+      tests: [
+        { input: "A man, a plan, a canal, Panama\n", expected: "Yes\n" },
+        { input: "Hello\n", expected: "No\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to find the longest substring without repeating characters.",
+      tests: [
+        { input: "abcabcbb\n", expected: "3\n" },
+        { input: "bbbbb\n", expected: "1\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to find the first non-repeating character in a string.",
+      tests: [
+        { input: "swiss\n", expected: "w\n" },
+        { input: "aabb\n", expected: "-1\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to implement binary search on a sorted array/list.",
+      tests: [
+        { input: "5\n1 2 3 4 5\n3\n", expected: "2\n" },
+        { input: "5\n1 2 3 4 5\n6\n", expected: "-1\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to find the maximum product of two numbers in an array/list.",
+      tests: [
+        { input: "5\n1 2 3 4 5\n", expected: "20\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to check if a number is a strong number.",
+      tests: [
+        { input: "145\n", expected: "Yes\n" },
+        { input: "123\n", expected: "No\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to find all prime factors of a number.",
+      tests: [
+        { input: "28\n", expected: "2 2 7\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to find the missing number in an array of size n containing numbers from 1 to n+1.",
+      tests: [
+        { input: "5\n1 2 4 5 6\n", expected: "3\n" }
+      ]
+    },
+    {
+      type: "code",
+      question: "Write a program to find the subarray with the maximum sum (Kadane’s Algorithm).",
+      tests: [
+        { input: "5\n-2 -3 4 -1 -2 1 5 -3\n", expected: "7\n" }
+      ]
+    }
+  ]
+};
+
+let questions = {
+  easy: [...originalQuestions.easy],
+  medium: [...originalQuestions.medium],
+  hard: [...originalQuestions.hard]
+};
+
+/* -------------------- Full maze matrix (copied from original) -------------------- */
+const mazeMatrix = [
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,1,1,1,1,1,1,1,0,1,1,1,0,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,0],
+    [0,0,0,0,0,0,0,1,0,1,0,1,0,1,0,0,0,0,0,1,0,0,0,1,0,0,0,1,0,1,0,0,0,1,0],
+    [0,1,0,1,1,1,0,1,0,1,0,1,0,1,1,1,0,1,1,1,0,1,0,1,0,1,1,1,0,1,0,1,0,1,0],
+    [0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,0,0,1,0,1,0,1,0,0,0,1,0,1,0,1,0],
+    [0,1,0,1,0,1,1,1,0,1,0,1,0,1,0,1,0,1,0,1,1,1,0,1,0,1,1,1,0,1,1,1,0,1,0],
+    [0,1,0,1,0,0,0,0,0,1,0,0,0,1,0,1,0,1,0,1,0,0,0,1,0,0,0,1,0,0,0,0,0,1,0],
+    [0,1,1,1,1,1,1,1,0,1,1,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,1,1,1,1,0],
+    [0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,1,0],
+    [0,1,1,1,0,1,0,1,0,1,1,1,1,1,0,1,1,1,1,1,1,1,0,1,1,1,1,1,0,1,1,1,0,1,0],
+    [0,1,0,1,0,1,0,1,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,1,0,1,0],
+    [0,1,0,1,1,1,0,1,0,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,0,1,0,1,0,1,0],
+    [0,1,0,0,0,1,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,0,1,0,1,0,1,0],
+    [0,1,1,1,0,1,0,1,1,1,0,1,1,1,1,1,0,1,1,1,1,1,0,1,0,1,0,1,1,1,0,1,0,1,0],
+    [0,0,0,1,0,0,0,0,0,0,0,1,0,0,0,1,0,1,0,0,0,1,0,1,0,1,0,0,0,0,0,1,0,1,0],
+    [0,1,1,1,1,1,1,1,0,1,1,1,0,1,1,1,0,1,0,1,1,1,0,1,0,1,0,1,1,1,1,1,0,1,0],
+    [0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,0,0,1,0,0,0,1,0,1,0,1,0,1,0,0,0,1,0],
+    [0,1,0,1,0,1,1,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,0,1,0,1,0,1,1,1,1,1,0],
+    [0,1,0,1,0,0,0,0,0,0,0,1,0,0,0,1,0,1,0,1,0,1,0,1,0,1,0,0,0,1,0,1,0,0,0],
+    [0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,0,1,0,1,1,1,0,1,1,1,0,1,0,1,1,1,0],
+    [0,1,0,0,0,1,0,1,0,0,0,1,0,0,0,0,0,1,0,1,0,0,0,0,0,1,0,1,0,1,0,0,0,1,0],
+    [0,1,0,1,1,1,0,1,1,1,0,1,0,1,1,1,1,1,0,1,0,1,1,1,1,1,0,1,0,1,0,1,0,1,0],
+    [0,1,0,1,0,0,0,0,0,1,0,1,0,1,0,0,0,1,0,1,0,1,0,0,0,0,0,1,0,1,0,1,0,1,0],
+    [0,1,0,1,1,1,0,1,1,1,1,1,1,1,0,1,1,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,0],
+    [0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,1,0],
+    [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+];
+
+/* -------------------- Player + exit -------------------- */
+let playerPosition = { row: 1, col: 1 };
+const exitPosition = { row: mazeMatrix.length - 2, col: mazeMatrix[0].length - 2 };
+let mazeContainer = null;
+
+/* -------------------- Timer -------------------- */
+function startTimer() {
+  startTime = Date.now();
+  updateTimer();
+}
+function updateTimer() {
+  if (gameCompleted) return; // stop on completion
+  let elapsed = Date.now() - startTime;
+  let minutes = Math.floor(elapsed / 60000).toString().padStart(2, '0');
+  let seconds = Math.floor((elapsed % 60000) / 1000).toString().padStart(2, '0');
+  let milliseconds = Math.floor((elapsed % 1000) / 10).toString().padStart(2, '0');
+  document.getElementById("timer").textContent = `TIMER: ${minutes}:${seconds}:${milliseconds}`;
+  requestAnimationFrame(updateTimer);
+}
+
+/* -------------------- UI helpers -------------------- */
+function updateMovesDisplay() {
+  document.getElementById("movesLeft").textContent = `Moves left: ${movesRemaining}`;
+}
+function updateDifficultyButtons() {
+  document.getElementById("easySpan").classList.remove("active-difficulty");
+  document.getElementById("mediumSpan").classList.remove("active-difficulty");
+  document.getElementById("hardSpan").classList.remove("active-difficulty");
+  if (currentDifficulty === "easy") document.getElementById("easySpan").classList.add("active-difficulty");
+  if (currentDifficulty === "medium") document.getElementById("mediumSpan").classList.add("active-difficulty");
+  if (currentDifficulty === "hard") document.getElementById("hardSpan").classList.add("active-difficulty");
+}
+
+/* show question and relevant input fields */
+function updateQuestion() {
+  if (questions[currentDifficulty].length > 0) {
+    const q = questions[currentDifficulty][currentQuestionIndex];
+    document.getElementById("question").innerText = q.question;
+    document.getElementById("programOutput").textContent = "Output will appear here...";
+
+    if (q.type === "direct") {
+      document.getElementById("directAnswer").style.display = "block";
+      document.getElementById("codeEditor").style.display = "none";
+      document.getElementById("languageSelect").style.display = "none";
+      document.getElementById("directAnswer").value = "";
+    } else { // code
+      document.getElementById("directAnswer").style.display = "none";
+      document.getElementById("codeEditor").style.display = "block";
+      document.getElementById("languageSelect").style.display = "block";
+      document.getElementById("codeEditor").value = "";
+    }
+  } else {
+    document.getElementById("question").innerText = "No more questions in this level!";
+    document.getElementById("directAnswer").style.display = "none";
+    document.getElementById("codeEditor").style.display = "none";
+    document.getElementById("languageSelect").style.display = "none";
+  }
+}
+
+/* navigation */
+function prevQuestion() {
+  if (questions[currentDifficulty].length === 0) return;
+  if (currentQuestionIndex > 0) {
+    currentQuestionIndex--;
+    updateQuestion();
+  }
+}
+function nextQuestion() {
+  if (questions[currentDifficulty].length === 0) return;
+  if (currentQuestionIndex < questions[currentDifficulty].length - 1) {
+    currentQuestionIndex++;
+    updateQuestion();
+  }
+}
+
+/* change difficulty (prevents switching while moves remain) */
+function setDifficulty(level) {
+  currentDifficulty = level;
+
+  // Load a new question set for the selected difficulty
+  currentQuestionIndex = 0;
+  updateQuestion();
+
+  // Update the difficulty buttons UI
+  updateDifficultyButtons();
+}
+
+
+/* -------------------- Maze rendering -------------------- */
+function renderMaze() {
+  if (!mazeContainer) return;
+  mazeContainer.innerHTML = "";
+  for (let row = 0; row < mazeMatrix.length; row++) {
+    for (let col = 0; col < mazeMatrix[row].length; col++) {
+      const cell = document.createElement("div");
+      cell.classList.add("cell");
+      if (row === playerPosition.row && col === playerPosition.col) {
+        cell.classList.add("player");
+      } else if (row === exitPosition.row && col === exitPosition.col) {
+        cell.classList.add("exit");
+      } else {
+        cell.classList.add(mazeMatrix[row][col] === 1 ? "path" : "wall");
+      }
+      mazeContainer.appendChild(cell);
+    }
+  }
+}
+
+/* -------------------- Movement -------------------- */
+function movePlayer(rowOffset, colOffset) {
+  if (gameCompleted) return false;
+
+  let newRow = playerPosition.row + rowOffset;
+  let newCol = playerPosition.col + colOffset;
+
+  // bounds check + path check
+  if (mazeMatrix[newRow] && mazeMatrix[newRow][newCol] === 1) {
+    playerPosition.row = newRow;
+    playerPosition.col = newCol;
+    renderMaze();
+
+    // consume a move
+    if (movesRemaining > 0) {
+      movesRemaining--;
+      updateMovesDisplay();
+    }
+
+    // Check exit
+    if (playerPosition.row === exitPosition.row && playerPosition.col === exitPosition.col) {
+      if (!gameCompleted) {
+        gameCompleted = true;
+        const elapsedTime = Math.floor((Date.now() - startTime) / 1000);
+        const teamId = localStorage.getItem("teamId");
+        const totalQuestionsSolved = completedQuestions.easy.length + completedQuestions.medium.length + completedQuestions.hard.length;
+
+        // Try to save results if backend accepts /submit
+        if (teamId) {
+          fetch("/submit", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              teamId: teamId,
+              questionsSolved: totalQuestionsSolved,
+              completionTime: elapsedTime
+            })
+          })
+          .then(response => response.json())
+          .then(data => {
+            alert(`🎉 Congratulations! You've completed the maze in ${document.getElementById("timer").textContent}!`);
+            setTimeout(() => { window.location.href = `/end?teamId=${teamId}`; }, 500);
+          })
+          .catch(err => {
+            console.error("Error saving results:", err);
+            alert(`🎉 You've reached the exit! (results couldn't be saved)`);
+          });
+        } else {
+          alert(`🎉 You've reached the exit! (teamId not found, results not saved)`);
+        }
+      }
+    }
+
+    return true;
+  }
+  return false;
+}
+
+/* -------------------- Normalization helper -------------------- */
+function normalizeOut(s) {
+  if (s === undefined || s === null) return "";
+  return String(s).replace(/\r/g, "").replace(/\s+/g, " ").trim();
+}
+
+/* -------------------- Submit answer (handles direct & code types) -------------------- */
+async function submitAnswer() {
+  if (!questions[currentDifficulty] || questions[currentDifficulty].length === 0) {
+    document.getElementById("status").textContent = "No question available to check against.";
+    return;
+  }
+
+  const qObj = questions[currentDifficulty][currentQuestionIndex];
+
+  if (qObj.type === "direct") {
+    const userAns = document.getElementById("directAnswer").value || "";
+    const expected = (qObj.answer || "").toString().trim();
+    if (normalizeOut(userAns).toLowerCase() === normalizeOut(expected).toLowerCase()) {
+      const rewardMoves = moveRewards[currentDifficulty] || 0;
+      movesRemaining += rewardMoves;
+      updateMovesDisplay();
+      document.getElementById("status").textContent = `✅ Correct! You earned ${rewardMoves} moves.`;
+      completedQuestions[currentDifficulty].push(qObj);
+      questions[currentDifficulty].splice(currentQuestionIndex, 1);
+      if (questions[currentDifficulty].length > 0) {
+        currentQuestionIndex = Math.min(currentQuestionIndex, questions[currentDifficulty].length - 1);
+      } else currentQuestionIndex = 0;
+      updateQuestion();
+      renderMaze();
+    } else {
+      document.getElementById("status").textContent = "❌ Incorrect — try again.";
+      document.getElementById("programOutput").textContent = `Your answer: ${userAns || "(empty)"}`;
+    }
+    return;
+  }
+
+  // code type: run hidden tests
+  const source_code = document.getElementById("codeEditor").value || "";
+  const language_id = document.getElementById("languageSelect").value;
+  if (!source_code.trim()) {
+    document.getElementById("programOutput").textContent = "⚠️ Please write some code before running.";
+    return;
+  }
+
+  document.getElementById("programOutput").textContent = "⏳ Running hidden tests...";
+  document.getElementById("status").textContent = "Running...";
+
+  let allPassed = true;
+  let passedCount = 0;
+  let failInfo = null;
+
+  for (let i = 0; i < qObj.tests.length; i++) {
+    const test = qObj.tests[i];
+    try {
+        
+      const resp = await fetch("/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+       body: JSON.stringify({
+  source_code,
+  language_id,
+  stdin: (test.input || "").toString()
+})
+
+      });
+
+      if (!resp.ok) {
+        allPassed = false;
+        failInfo = { idx: i, reason: `Server error: ${resp.status}` };
+        break;
+      }
+
+      const result = await resp.json();
+      const outputRaw = (result.stdout || result.stderr || result.compile_output || "").toString();
+      const outputTrimmed = normalizeOut(outputRaw);
+      const expectedTrimmed = normalizeOut(test.expected);
+
+      if (outputTrimmed === expectedTrimmed) {
+        passedCount++;
+      } else {
+        allPassed = false;
+        failInfo = { idx: i, got: outputRaw };
+        break;
+      }
+    } catch (err) {
+      allPassed = false;
+      failInfo = { idx: i, reason: err.message || "Network error" };
+      break;
+    }
+  }
+
+  if (allPassed) {
+    document.getElementById("programOutput").textContent = `✅ All ${qObj.tests.length} tests passed.`;
+    const rewardMoves = moveRewards[currentDifficulty] || 0;
+    movesRemaining += rewardMoves;
+    updateMovesDisplay();
+    document.getElementById("status").textContent = `✅ Correct! You earned ${rewardMoves} moves.`;
+    completedQuestions[currentDifficulty].push(qObj);
+    questions[currentDifficulty].splice(currentQuestionIndex, 1);
+    if (questions[currentDifficulty].length > 0) currentQuestionIndex = Math.min(currentQuestionIndex, questions[currentDifficulty].length - 1);
+    else currentQuestionIndex = 0;
+    updateQuestion();
+    renderMaze();
+  } else {
+    let msg = `❌ Tests passed: ${passedCount}/${qObj.tests.length}.\n`;
+    if (failInfo) {
+      if (failInfo.got !== undefined) {
+        msg += `Failed on test #${failInfo.idx + 1}. Your output:\n${failInfo.got || "(no output)"}\n`;
+      } else {
+        msg += `Error: ${failInfo.reason}\n`;
+      }
+    }
+    msg += "\nFix your code and try again.";
+    document.getElementById("programOutput").textContent = msg;
+    document.getElementById("status").textContent = "❌ Some hidden tests failed — try again.";
+  }
+}
+
+/* -------------------- Keyboard controls -------------------- */
+document.addEventListener("keydown", (event) => {
+  // if focus is in input area, don't move
+  const active = document.activeElement;
+  if (active && (active.id === "codeEditor" || active.id === "directAnswer" || active.tagName === "TEXTAREA" || active.tagName === "INPUT")) {
+    return;
+  }
+
+  if (movesRemaining <= 0) {
+    document.getElementById("status").textContent = "Answer correctly to earn moves!";
+    return;
+  }
+
+  let moved = false;
+  if (event.key === "ArrowUp") moved = movePlayer(-1, 0);
+  if (event.key === "ArrowDown") moved = movePlayer(1, 0);
+  if (event.key === "ArrowLeft") moved = movePlayer(0, -1);
+  if (event.key === "ArrowRight") moved = movePlayer(0, 1);
+
+  // movement handled inside movePlayer
+});
+
+/* -------------------- Init -------------------- */
+document.addEventListener("DOMContentLoaded", () => {
+  // small style for disabled buttons (if you want to add disabled state later)
+  const style = document.createElement('style');
+  style.textContent = `
+    button:disabled { opacity:0.5; cursor:not-allowed; background:#999; }
+  `;
+  document.head.appendChild(style);
+
+  mazeContainer = document.createElement("div");
+  mazeContainer.classList.add("maze-container");
+  mazeContainer.style.gridTemplateColumns = `repeat(${mazeMatrix[0].length}, 20px)`;
+  document.getElementById("maze").appendChild(mazeContainer);
+
+  renderMaze();
+  startTimer();
+  updateMovesDisplay();
+  updateDifficultyButtons();
+  updateQuestion();
+});
+// Warn player before leaving/refreshing page
+window.addEventListener("beforeunload", function (e) {
+  e.preventDefault();
+  e.returnValue = "Are you sure you want to leave? Your progress will be lost!";
+});
+
+</script>
+</body>
+</html>
